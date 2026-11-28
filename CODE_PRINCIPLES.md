@@ -1156,6 +1156,18 @@ def loadConfig(data):
 
 ---
 
+## 22. Reject Semantic Errors, Not Harmless Redundancy
+
+Resolve the actual operation, identity and applicable policy before validating optional parameters. Reject inputs that change the meaning of the request, violate authorization, make required information ambiguous, or threaten data integrity. A valid parameter that has no effect in the resolved mode is not a semantic error: ignore it and, when useful for diagnosing a caller, record a safe warning. Do not require callers to reproduce server-side mode detection.
+
+This principle complements fail-fast validation. It does not excuse malformed required values, unknown operations, invalid identities, conflicting intentions, or bypassing a policy that actually applies.
+
+**DO**: resolve the authorized operation first, then apply only its policy. For example, an already authorized office coworker reply can ignore a native-work-only automation flag while retaining the original thread and sender checks.
+
+**DON'T**: reject a valid operation solely because it contains an irrelevant optional flag, or use an extra flag as a way to skip identity or authorization checks.
+
+---
+
 ## Summary
 
 The Core Principles and the numbered sections are the rules. This close only recalls the habits they share. It is not a second copy of every section; restating each rule here would duplicate the document without adding a rule.
