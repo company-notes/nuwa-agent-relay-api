@@ -1623,6 +1623,7 @@ describe('Gateway coworker speaking scenarios', () => {
     const replied = await scenario.client.call('token-g', 'POST',
       '/v2/threads/' + threadID + '/messages?session_id=session-g', {
         from: recipientBotID, body: 'Confirmed from the office.',
+        messageID: sent.body.data.id, autonomous: true,
       });
     expect(replied.status).toBe(201);
     expect(replied.body.data.threadId).toBe(threadID);
