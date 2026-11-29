@@ -22,6 +22,7 @@ Use `test/RelayTestClient.ts` for shared transport and identities.
 - Authenticated Wake pairing, callback challenge, minimal and full event forms, retry and uncertain external submission.
 - Office-wide enrollment, incremental reconciliation, explicit removal/rejoin, registered speaking identity, first-contact reservation and native Thread reuse.
 - Targeted Direct Wake: reject unauthorized recipient and incorrect challenge, preserve the prior route until verified, preserve previously queued notifications, direct delivery for new arrivals and unaffected other coworkers.
+- Office replies with redundant native-work `autonomous` flags succeed for enrolled speakers, including Direct Wake; invalid speakers and inbound Message IDs remain rejected, and independent owner-policy authorization and revocation remain enforced.
 - D1 guard, additive migrations, production smoke and management browser journey.
 
 See [staging transport smoke](docs/SmokeTest.md) for authorized real email and [platform acceptance](https://github.com/company-notes/nuwa-agent-relay-mcp/blob/main/docs/ProductionWebhookAcceptance.md) for true Bot receipt/reply. [Operations](docs/Operations.md) owns release procedures.

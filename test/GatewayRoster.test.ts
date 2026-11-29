@@ -1614,18 +1614,31 @@ describe('Gateway coworker speaking scenarios', () => {
       });
     expect(sent.status).toBe(201);
     const threadID = sent.body.data.threadId as string;
+
     await MailReceipt.confirmArrival(env, sent.body.data.id, 'webhook');
     await WakeService.dispatchDue(env);
 
     expect(scenario.client.wakeCallbacks.find((entry) => entry.body.messageID === sent.body.data.id)?.body)
       .toMatchObject({ recipientBotID, relayThreadID: threadID, body: 'Please confirm from your office.' });
 
-    const replied = await scenario.client.call('token-g', 'POST',
-      '/v2/threads/' + threadID + '/messages?session_id=session-g', {
-        from: recipientBotID, body: 'Confirmed from the office.',
-      });
+    const replyPath = '/v2/threads/' + threadID + '/messages?session_id=session-g';
+    const reply = { from: recipientBotID, body: 'Confirmed from the office.',
+      messageID: sent.body.data.id, autonomous: true };
+
+    const unauthorized = await scenario.client.call('token-a', 'POST',
+      '/v2/threads/' + threadID + '/messages?session_id=session-a', reply);
+    expect(unauthorized.status).toBe(403);
+    expect(unauthorized.body.error.code).toBe('gateway_sender_not_enrolled');
+
+    const wrongMessage = await scenario.client.call('token-g', 'POST', replyPath,
+      { ...reply, messageID: crypto.randomUUID() });
+    expect(wrongMessage.status).toBe(404);
+    expect(wrongMessage.body.error.code).toBe('inbound_message_not_found');
+
+    const replied = await scenario.client.call('token-g', 'POST', replyPath, reply);
     expect(replied.status).toBe(201);
     expect(replied.body.data.threadId).toBe(threadID);
+
     await MailReceipt.confirmArrival(env, replied.body.data.id, 'webhook');
     await WakeService.dispatchDue(env);
 
