@@ -1614,6 +1614,7 @@ describe('Gateway coworker speaking scenarios', () => {
       });
     expect(sent.status).toBe(201);
     const threadID = sent.body.data.threadId as string;
+
     await MailReceipt.confirmArrival(env, sent.body.data.id, 'webhook');
     await WakeService.dispatchDue(env);
 
@@ -1637,6 +1638,7 @@ describe('Gateway coworker speaking scenarios', () => {
     const replied = await scenario.client.call('token-g', 'POST', replyPath, reply);
     expect(replied.status).toBe(201);
     expect(replied.body.data.threadId).toBe(threadID);
+
     await MailReceipt.confirmArrival(env, replied.body.data.id, 'webhook');
     await WakeService.dispatchDue(env);
 
