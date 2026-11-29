@@ -115,6 +115,13 @@ describe('user-controlled Wake Pairing', () => {
       new URLSearchParams({ state, code: 'different-owner' }), oauthCookie);
     expect(foreign.status).toBe(403);
 
+    // A dedicated authorization for a different Session is not owner proof.
+    client.scopedSessions.set('token-b', 'session-b');
+    const scopedProof = await open(origin + '/wake-pair/oauth/callback?' +
+      new URLSearchParams({ state, code: 'owned-work' }), oauthCookie);
+    expect(scopedProof.status).toBe(403);
+    client.scopedSessions.delete('token-b');
+
     const callback = await open(origin + '/wake-pair/oauth/callback?' +
       new URLSearchParams({ state, code: 'owned-work' }), oauthCookie);
     expect(callback.status).toBe(303);
@@ -239,6 +246,70 @@ describe('user-controlled Wake Pairing', () => {
     await WakeService.dispatchDue(env);
     expect(client.wakeRequests.filter((entry) => entry.body.messageID === newInbound.body.data.id)
       .map((entry) => new URL(entry.url).pathname)).toEqual(['/ava-direct']);
+
+    // Claire has only a shared receiver. The dedicated connector can use its
+    // own Inbox before leaving, but cannot replace an active shared route.
+    client.scopedSessions.set('token-a', claire.recipientSessionID);
+    const own = (method: string, path: string, data?: object) =>
+      client.callAsSession(claire.recipientSessionID, method, path, data);
+    expect((await own('GET', '/v2/wake-subscription')).body.data.receiverMode).toBe('gateway');
+    const blocked = await own('POST', '/v2/wake-subscription', {
+      callbackUrl: 'https://agent-hook.example.com/claire-direct',
+    });
+    expect(blocked.status).toBe(409);
+
+    const waiting = await call('POST', '/v2/messages', {
+      to: claire.recipientCanonicalAddress, body: 'Stored during the independent transition.',
+    });
+    expect(waiting.status).toBe(201);
+    await MailReceipt.confirmArrival(env, waiting.body.data.id, 'webhook');
+    expect((await own('GET', '/v2/inbox')).body.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: waiting.body.data.id }),
+    ]));
+
+    expect((await own('DELETE', '/v2/gateway-invitation')).status).toBe(200);
+    expect((await own('GET', '/v2/wake-subscription')).body.data.receiverMode).toBe('none');
+    await WakeService.dispatchDue(env);
+    expect(client.wakeRequests.filter((entry) => entry.body.messageID === waiting.body.data.id)).toHaveLength(0);
+    expect((await own('GET', '/v2/inbox')).body.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: waiting.body.data.id }),
+    ]));
+
+    const ownPair = await own('POST', '/v2/wake-pairings');
+    expect(ownPair.status).toBe(201);
+    expect(ownPair.body.data.sessionID).toBe(claire.recipientSessionID);
+    const ownStart = await open(ownPair.body.data.pairingUrl);
+    const ownState = new URL(ownStart.headers.get('location')!).searchParams.get('state')!;
+    const ownOAuth = extractCookie(ownStart, '__Host-nuwa_pair_oauth_' + ownState.split('.')[1]);
+    const ownCallback = await open(origin + '/wake-pair/oauth/callback?' +
+      new URLSearchParams({ state: ownState, code: 'owned-work' }), ownOAuth);
+    expect(ownCallback.status).toBe(303);
+    const ownCookie = extractCookie(ownCallback, '__Host-nuwa_pair_session');
+    const ownForm = await open(origin + '/wake-pair/complete', ownCookie);
+    const ownPosted = await open(origin + '/wake-pair/complete', ownCookie, {
+      method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        callbackUrl: 'https://agent-hook.example.com/claire-direct',
+        bearerToken: 'test-claire-private-webhook-key', csrfToken: extractCSRF(await ownForm.text()),
+      }),
+    });
+    expect(ownPosted.status).toBe(200);
+    await client.confirmLatestWake('token-a');
+
+    const afterPair = await own('GET', '/v2/wake-subscription');
+    expect(afterPair.body.data).toMatchObject({ enabled: true, receiverMode: 'direct' });
+    const directMessage = await call('POST', '/v2/messages', {
+      to: claire.recipientCanonicalAddress, body: 'New delivery after self pairing.',
+    });
+    expect(directMessage.status).toBe(201);
+    await MailReceipt.confirmArrival(env, directMessage.body.data.id, 'webhook');
+    await WakeService.dispatchDue(env);
+    expect(client.wakeRequests.filter((entry) => entry.body.messageID === directMessage.body.data.id)
+      .map((entry) => new URL(entry.url).pathname)).toEqual(['/claire-direct']);
+    expect((await own('GET', '/v2/inbox')).body.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: waiting.body.data.id }),
+      expect.objectContaining({ id: directMessage.body.data.id }),
+    ]));
   });
 
   it('OAuth-verifies exact Session, accepts key only in private browser form, and emits one challenge', async () => {
