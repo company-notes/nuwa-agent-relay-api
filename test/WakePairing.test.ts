@@ -36,6 +36,16 @@ function extractCookie(response: Response, name: string): string {
   return name + '=' + match![1];
 }
 
+async function submitPairing(cookie: string, callbackUrl: string, bearerToken: string): Promise<Response> {
+  const form = await open(origin + '/wake-pair/complete', cookie);
+  const csrfToken = extractCSRF(await form.text());
+
+  return open(origin + '/wake-pair/complete', cookie, {
+    method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ callbackUrl, bearerToken, csrfToken }),
+  });
+}
+
 async function authorize(client: RelayTestClient, token: 'token-a' | 'token-b' | 'token-c' = 'token-b', sessionID = 'session-b') {
   const created = await client.call(token, 'POST',
     '/v2/wake-pairings?session_id=' + sessionID);
@@ -115,19 +125,20 @@ describe('user-controlled Wake Pairing', () => {
       new URLSearchParams({ state, code: 'different-owner' }), oauthCookie);
     expect(foreign.status).toBe(403);
 
+    // A dedicated authorization for a different Session is not owner proof.
+    client.scopedSessions.set('token-b', 'session-b');
+    const scopedProof = await open(origin + '/wake-pair/oauth/callback?' +
+      new URLSearchParams({ state, code: 'owned-work' }), oauthCookie);
+    expect(scopedProof.status).toBe(403);
+
+    client.scopedSessions.delete('token-b');
+
     const callback = await open(origin + '/wake-pair/oauth/callback?' +
       new URLSearchParams({ state, code: 'owned-work' }), oauthCookie);
     expect(callback.status).toBe(303);
     const cookie = extractCookie(callback, '__Host-nuwa_pair_session');
-    const form = await open(origin + '/wake-pair/complete', cookie);
-    const csrfToken = extractCSRF(await form.text());
-    const posted = await open(origin + '/wake-pair/complete', cookie, {
-      method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        callbackUrl: 'https://agent-hook.example.com/ava-direct',
-        bearerToken: 'test-ava-private-webhook-key', csrfToken,
-      }),
-    });
+    const posted = await submitPairing(cookie,
+      'https://agent-hook.example.com/ava-direct', 'test-ava-private-webhook-key');
     expect(posted.status).toBe(200);
     const proof = client.wakeChallenges.at(-1)!;
     expect(proof.sessionID).toBe(ava.recipientSessionID);
@@ -189,6 +200,124 @@ describe('user-controlled Wake Pairing', () => {
     expect(reply.status).toBe(201);
     const ownWake = await call('GET', '/v2/wake-subscription');
     expect(ownWake.body.data).toMatchObject({ sessionID: 'session-g', enabled: true });
+
+    // An address-specific grant is not an office administrator, even when its
+    // Session is the Gateway. It cannot delegate voice or another Bot's Wake.
+    client.scopedSessions.set('token-g', 'session-g');
+    const delegated = await call('POST', '/v2/messages', {
+      from: 'bot:native-claire', to: ava.recipientCanonicalAddress, body: 'Forbidden delegated voice.',
+    });
+    expect(delegated.status).toBe(403);
+
+    const otherWake = await call('POST', '/v2/wake-pairings', { recipientBotID: 'native-claire' });
+    expect(otherWake.status).toBe(403);
+    expect((await call('GET', '/v2/gateway-office-coworkers')).status).toBe(403);
+
+    client.scopedSessions.delete('token-g');
+
+    // Owner approved a separate grant for Ava's existing Session. Detach only
+    // shared speaking, keeping the direct receiver and native Bot mapping.
+    client.scopedSessions.set('token-a', ava.recipientSessionID);
+    const ownerManagement = await client.call('token-a', 'GET', '/v2/management/wake-sessions');
+    expect(ownerManagement.status).toBe(403);
+
+    const independent = await client.callAsSession(ava.recipientSessionID, 'DELETE', '/v2/gateway-invitation');
+    expect(independent.status).toBe(200);
+
+    const direct = await client.callAsSession(ava.recipientSessionID, 'GET', '/v2/wake-subscription');
+    expect(direct.body.data).toMatchObject({ enabled: true, receiverMode: 'direct' });
+
+    const forbiddenOldVoice = await call('POST', '/v2/messages', {
+      from: 'bot:native-ava', to: claire.recipientCanonicalAddress, body: 'Old shared voice is no longer authorized.',
+    });
+    expect(forbiddenOldVoice.status).toBe(403);
+
+    const independentSend = await client.callAsSession(ava.recipientSessionID, 'POST', '/v2/messages', {
+      to: claire.recipientCanonicalAddress, body: 'Ava sends directly without from.',
+    });
+    expect(independentSend.status).toBe(201);
+
+    await MailReceipt.confirmArrival(env, independentSend.body.data.id, 'webhook');
+    await WakeService.dispatchDue(env);
+    expect(client.wakeRequests.filter((entry) => entry.body.messageID === independentSend.body.data.id)
+      .map((entry) => new URL(entry.url).pathname)).toEqual(['/office-gateway']);
+
+    const newInbound = await call('POST', '/v2/messages', {
+      from: 'bot:native-claire', to: ava.recipientCanonicalAddress, body: 'The direct receiver remains active.',
+    });
+    expect(newInbound.status).toBe(201);
+
+    await MailReceipt.confirmArrival(env, newInbound.body.data.id, 'webhook');
+    await WakeService.dispatchDue(env);
+    expect(client.wakeRequests.filter((entry) => entry.body.messageID === newInbound.body.data.id)
+      .map((entry) => new URL(entry.url).pathname)).toEqual(['/ava-direct']);
+
+    // Claire has only a shared receiver. The dedicated connector can use its
+    // own Inbox before leaving, but cannot replace an active shared route.
+    client.scopedSessions.set('token-a', claire.recipientSessionID);
+    const own = (method: string, path: string, data?: object) =>
+      client.callAsSession(claire.recipientSessionID, method, path, data);
+
+    expect((await own('GET', '/v2/wake-subscription')).body.data.receiverMode).toBe('gateway');
+    const blocked = await own('POST', '/v2/wake-subscription', {
+      callbackUrl: 'https://agent-hook.example.com/claire-direct',
+    });
+    expect(blocked.status).toBe(409);
+
+    const waiting = await client.call('token-b', 'POST', '/v2/messages?session_id=session-b', {
+      to: claire.recipientCanonicalAddress, body: 'Stored during the independent transition.',
+    });
+    expect(waiting.status).toBe(201);
+    await MailReceipt.confirmArrival(env, waiting.body.data.id, 'webhook');
+    expect((await own('GET', '/v2/inbox')).body.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: waiting.body.data.id }),
+    ]));
+
+    expect((await own('DELETE', '/v2/gateway-invitation')).status).toBe(200);
+    expect((await own('GET', '/v2/wake-subscription')).body.data.receiverMode).toBe('none');
+    await WakeService.dispatchDue(env);
+    expect(client.wakeRequests.filter((entry) => entry.body.messageID === waiting.body.data.id)).toHaveLength(0);
+    expect((await own('GET', '/v2/inbox')).body.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: waiting.body.data.id }),
+    ]));
+
+    const ownPair = await own('POST', '/v2/wake-pairings');
+    expect(ownPair.status).toBe(201);
+    expect(ownPair.body.data.sessionID).toBe(claire.recipientSessionID);
+
+    const ownStart = await open(ownPair.body.data.pairingUrl);
+    const ownState = new URL(ownStart.headers.get('location')!).searchParams.get('state')!;
+    const ownOAuth = extractCookie(ownStart, '__Host-nuwa_pair_oauth_' + ownState.split('.')[1]);
+    const ownCallback = await open(origin + '/wake-pair/oauth/callback?' +
+      new URLSearchParams({ state: ownState, code: 'owned-work' }), ownOAuth);
+    expect(ownCallback.status).toBe(303);
+    const ownCookie = extractCookie(ownCallback, '__Host-nuwa_pair_session');
+
+    const ownPosted = await submitPairing(ownCookie,
+      'https://agent-hook.example.com/claire-direct', 'test-claire-private-webhook-key');
+    expect(ownPosted.status).toBe(200);
+
+    const ownProof = client.wakeChallenges.at(-1)!;
+    expect(ownProof.sessionID).toBe(claire.recipientSessionID);
+    expect((await own('POST', '/v2/wake-subscription/verification', {
+      verificationId: ownProof.verificationId, challenge: ownProof.challenge,
+    })).status).toBe(200);
+
+    const afterPair = await own('GET', '/v2/wake-subscription');
+    expect(afterPair.body.data).toMatchObject({ enabled: true, receiverMode: 'direct' });
+
+    const directMessage = await client.call('token-b', 'POST', '/v2/messages?session_id=session-b', {
+      to: claire.recipientCanonicalAddress, body: 'New delivery after self pairing.',
+    });
+    expect(directMessage.status).toBe(201);
+    await MailReceipt.confirmArrival(env, directMessage.body.data.id, 'webhook');
+    await WakeService.dispatchDue(env);
+    expect(client.wakeRequests.filter((entry) => entry.body.messageID === directMessage.body.data.id)
+      .map((entry) => new URL(entry.url).pathname)).toEqual(['/claire-direct']);
+    expect((await own('GET', '/v2/inbox')).body.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: waiting.body.data.id }),
+      expect.objectContaining({ id: directMessage.body.data.id }),
+    ]));
   });
 
   it('OAuth-verifies exact Session, accepts key only in private browser form, and emits one challenge', async () => {
