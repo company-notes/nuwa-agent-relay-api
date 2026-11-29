@@ -130,6 +130,7 @@ describe('user-controlled Wake Pairing', () => {
     const scopedProof = await open(origin + '/wake-pair/oauth/callback?' +
       new URLSearchParams({ state, code: 'owned-work' }), oauthCookie);
     expect(scopedProof.status).toBe(403);
+
     client.scopedSessions.delete('token-b');
 
     const callback = await open(origin + '/wake-pair/oauth/callback?' +
@@ -211,6 +212,7 @@ describe('user-controlled Wake Pairing', () => {
     const otherWake = await call('POST', '/v2/wake-pairings', { recipientBotID: 'native-claire' });
     expect(otherWake.status).toBe(403);
     expect((await call('GET', '/v2/gateway-office-coworkers')).status).toBe(403);
+
     client.scopedSessions.delete('token-g');
 
     // Owner approved a separate grant for Ava's existing Session. Detach only
@@ -255,6 +257,7 @@ describe('user-controlled Wake Pairing', () => {
     client.scopedSessions.set('token-a', claire.recipientSessionID);
     const own = (method: string, path: string, data?: object) =>
       client.callAsSession(claire.recipientSessionID, method, path, data);
+
     expect((await own('GET', '/v2/wake-subscription')).body.data.receiverMode).toBe('gateway');
     const blocked = await own('POST', '/v2/wake-subscription', {
       callbackUrl: 'https://agent-hook.example.com/claire-direct',
@@ -281,6 +284,7 @@ describe('user-controlled Wake Pairing', () => {
     const ownPair = await own('POST', '/v2/wake-pairings');
     expect(ownPair.status).toBe(201);
     expect(ownPair.body.data.sessionID).toBe(claire.recipientSessionID);
+
     const ownStart = await open(ownPair.body.data.pairingUrl);
     const ownState = new URL(ownStart.headers.get('location')!).searchParams.get('state')!;
     const ownOAuth = extractCookie(ownStart, '__Host-nuwa_pair_oauth_' + ownState.split('.')[1]);
@@ -288,9 +292,11 @@ describe('user-controlled Wake Pairing', () => {
       new URLSearchParams({ state: ownState, code: 'owned-work' }), ownOAuth);
     expect(ownCallback.status).toBe(303);
     const ownCookie = extractCookie(ownCallback, '__Host-nuwa_pair_session');
+
     const ownPosted = await submitPairing(ownCookie,
       'https://agent-hook.example.com/claire-direct', 'test-claire-private-webhook-key');
     expect(ownPosted.status).toBe(200);
+
     const ownProof = client.wakeChallenges.at(-1)!;
     expect(ownProof.sessionID).toBe(claire.recipientSessionID);
     expect((await own('POST', '/v2/wake-subscription/verification', {
@@ -299,6 +305,7 @@ describe('user-controlled Wake Pairing', () => {
 
     const afterPair = await own('GET', '/v2/wake-subscription');
     expect(afterPair.body.data).toMatchObject({ enabled: true, receiverMode: 'direct' });
+
     const directMessage = await client.call('token-b', 'POST', '/v2/messages?session_id=session-b', {
       to: claire.recipientCanonicalAddress, body: 'New delivery after self pairing.',
     });

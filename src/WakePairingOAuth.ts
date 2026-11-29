@@ -130,6 +130,7 @@ export class WakePairingOAuth {
       this.env.ADDRESS_API_URL, 'Bearer ' + token,
       this.transport.request.bind(this.transport),
     );
+
     await identity.requireOwner();
     const status = await identity.status();
 
