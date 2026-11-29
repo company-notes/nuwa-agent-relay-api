@@ -26,3 +26,7 @@ Use `test/RelayTestClient.ts` for shared transport and identities.
 - D1 guard, additive migrations, production smoke and management browser journey.
 
 See [staging transport smoke](docs/SmokeTest.md) for authorized real email and [platform acceptance](https://github.com/company-notes/nuwa-agent-relay-mcp/blob/main/docs/ProductionWebhookAcceptance.md) for true Bot receipt/reply. [Operations](docs/Operations.md) owns release procedures.
+
+## Additional boundary regressions
+
+Use the real HTTP/Worker and isolated D1 to verify callback signature/authentication, incorrect target Session, non-2xx/redirect rejection, simultaneous claim, duplicate receipt and response races, bounded retry and first-contact pending behavior. Verify two Relay Threads from the same sender share one explicit native Thread, different senders remain isolated, reset affects only one binding, and wrong Runtime or mismatched actual native receipt cannot confirm it. Provider routing tests exercise fresh Rule Group behavior, repeated ensure/repair and scoped cleanup; actual external provider acceptance is separate. Read [the provider contract](docs/MailTriggerSMTPRouteContract.md) before changing mailbox operations.

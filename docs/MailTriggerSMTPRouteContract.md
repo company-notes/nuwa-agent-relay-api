@@ -113,3 +113,7 @@ Routine Cron Archive polling has been removed. An authenticated, explicit
 Wake or the `smoke:receipts` script.
 
 Verify the actual provider template, Action parameter readback and recipient Webhook in authorized integration acceptance; provider-specific serializer behavior can vary.
+
+## Provider recovery and acceptance cases
+
+Keep the MailTrigger provider's SMTP and receipt contract independent of Relay identity changes. Verify fresh-account Rule Group creation (the provider assigns the group), repeated provisioning without duplicate resources, disabled/missing-route repair, exact sender and recipient regex matching, and real A→B→A receipt delivery. Check provider logs and queue/route state before attributing delivery delay to any particular Route. If cleanup is supported for the explicitly authorized test resources, verify the managed mailbox, domain, username, owner and exact references before deleting; refuse if another Route references the Rule or Action. Report residual provider-created User/Rule/Action resources separately; a successful Relay cleanup is not proof of their deletion. Never delete a shared or unverified provider object. See the actual [staging smoke procedure](SmokeTest.md).

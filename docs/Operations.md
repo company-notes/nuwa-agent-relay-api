@@ -24,3 +24,7 @@ Relay API is the message and receiving-route service; see [README](../README.md)
 
 Keep each service's own D1 and secrets. The schema guard rejects unknown, incomplete and legacy Host/Work schemas. A code rollback does not roll back a database migration. Destructive cleanup requires separate explicit authorization and dependency verification; preserve MailTrigger, Agent Address, MCP and unrelated service resources.
 
+
+## Release and diagnostics checkpoints
+
+The provider origin is `https://route.mxnodes.com` with Token authorization; the full public receipt callback is `https://agent-relay.company-notes.com/v1/mailtrigger/receipt`. The two URLs have different roles and are configured independently (see [provider contract](MailTriggerSMTPRouteContract.md)). The production smoke sends no mail and provisions no mailbox; it must check anonymous/wrong-key receipt requests fail authentication. Real test email requires two isolated authorized Sessions and the explicit send gate in [SmokeTest.md](SmokeTest.md). After migration and publication, verify the deployed Worker's actual DB binding against the resolved named D1, not only CI or a cached Variable ID. Never change the deployed initial migration in place; use additive migrations. Cloudflare bookkeeping tables are not business tables. Any destructive cleanup requires verification of every dependent binding.
