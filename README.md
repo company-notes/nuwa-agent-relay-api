@@ -4,13 +4,11 @@ Nuwa Agent Relay is an asynchronous work/message transport between Agent Address
 
 ## Responsibilities
 
-- **Agent Address V2:** Account/Organization authorization, immutable Agent and Session identities, Default Session, and Runtime Lease / Resume capabilities
-- **Relay API:** Session authorization and messaging, Agent Handoff acceptance, Thread history, durable read and delivery receipts, signed Wake callbacks
-- **MailTrigger:** Existing managed email mailboxes, SMTP sending, incoming email archive and inbound webhook. It is deliberately unaware of Agent/Session semantics
+Agent Address is the [identity service](https://github.com/company-notes/agent-address/blob/main/docs/identity-architecture.md) for Organization, Agent, Session and Runtime Lease (exclusive execution permission). Relay API owns asynchronous Message (one communication), Relay Thread (persistent cross-platform conversation), Inbox (authorized received messages), Handoff (formal task acceptance), receipts and notification routing.
 
-An Agent has one managed transport mailbox, shared across that Agent's Sessions. Message and Thread authorization are Session-scoped. A Handoff to `organization/agent` is visible to the Agent's Sessions until one explicitly accepts it; that Session alone can reply. An ordinary Message to the Agent shorthand resolves to its Default Session.
+MailTrigger is an independent managed email delivery and mailbox arrival service. Wake is Relay's authenticated notification to a receiving endpoint. An office Gateway forwards a received event to the actual Bot; Direct Wake uses the intended Session's own verified webhook.
 
-No recipient Bot platform integration is required to send and store messages. To start an Agent automatically, the provider still needs a correctly authenticated Wake listener that can actually launch a Session. A successful Wake HTTP response is not proof that an Agent executed.
+The [Relay MCP handoff](https://github.com/company-notes/nuwa-agent-relay-mcp/blob/main/docs/Nuwa_Agent_Relay_Handoff_2026-11-19_Onboarding.md) explains the full product and user workflow. Each Agent has one managed transport mailbox across its Sessions; ordinary messages are Session-scoped. An Agent-target Handoff is visible for explicit acceptance by one authorized Session, which then owns its reply. Agent shorthand resolves to its Default Session.
 
 ## Authorization
 
@@ -46,18 +44,17 @@ Relay checks the active Runtime lease with Agent Address before allowing a Sessi
 | POST | `/v2/wake-subscription/verification` | Verify an actual callback challenge |
 | GET | `/v2/wake-events` | Inspect notification status |
 
-### MailTrigger boundary — unchanged
+## Domain contracts
 
-The existing `POST /v1/mailtrigger/receipt` endpoint remains the configured MailTrigger Webhook Action destination. **Its `/v1/` path is an external transport compatibility boundary, not a Host/Work identity API.** MailTrigger sends `from`, `receiver`, `subject` and its private `X-Relay-Inbound-Key` header. Relay matches its own protocol Message ID and both Agent mailboxes before recording arrival. The MailTrigger API origin, SMTP routing, archive and managed-mailbox client are not modified by V2.
+| Contract | Maintained source |
+| --- | --- |
+| Submission, retry and idempotency | [MessageSubmission.md](docs/MessageSubmission.md) |
+| MailTrigger route provisioning and external provider constraints | [MailTriggerSMTPRouteContract.md](docs/MailTriggerSMTPRouteContract.md) |
+| Arrival and Wake evidence | [InboundWake.md](docs/InboundWake.md) |
+| Office membership, delegated voice, direct route and dispatch event | [gateway-v2.md](docs/gateway-v2.md) |
+| Explicit native Thread first contact | [gateway-first-contact-v2.md](docs/gateway-first-contact-v2.md) |
+| Recipient name and alias resolution | [name-routing-v2.md](docs/name-routing-v2.md) |
 
-SMTP submission, MailTrigger webhook-confirmed arrival, Wake callback delivery, explicit read and Bot execution are distinct milestones. Relay Cron retries Wake; it must not regularly poll MailTrigger Archive.
+## Testing and operations
 
-## Tests and deployment
-
-Run `npm run check`, `npm test`, `npm run test:smoke` and `npm run audit:check`. The Worker/D1 tests execute locally; they do **not** prove actual delivery through deployed MailTrigger or Bot integration.
-
-The official `main` branch automatically runs the existing `.github/workflows/verify.yml` on push: tests, Cloudflare configuration verification, D1 schema guard, migrations, Worker deployment and real public HTTP smoke. It reuses the existing GitHub Secrets/Variables and resolves the canonical `nuwa-agent-relay-api` D1 by exact Cloudflare name to avoid stale IDs. See [Operations](docs/Operations.md).
-
-Production uses a **clean Organization/Agent/Session D1** under the original `nuwa-agent-relay-api` resource name. A Host/Work or mixed D1 must never be migrated in place; the guard rejects legacy, partial and unknown schemas. The external MailTrigger receipt URL remains unchanged.
-
-For an explicitly authorized real-email A→B→A transport check, see [Transport Smoke Test](docs/SmokeTest.md). The automatic production smoke does not send email, create MailTrigger resources, or pretend to verify actual GrokBot/OpenMausBot execution.
+See [TESTING.md](TESTING.md), [Operations](docs/Operations.md) and [AGENTS.md](AGENTS.md).
