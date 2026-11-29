@@ -167,6 +167,7 @@ describe('user-controlled Wake Pairing', () => {
       expect(sent.status).toBe(201);
       await MailReceipt.confirmArrival(env, sent.body.data.id, 'webhook');
       await WakeService.dispatchDue(env);
+
       const requests = client.wakeRequests.filter((entry) => entry.body.messageID === sent.body.data.id);
       expect(requests).toHaveLength(1);
       expect(requests[0].url).toBe('https://agent-hook.example.com' + address);
@@ -175,8 +176,10 @@ describe('user-controlled Wake Pairing', () => {
       if (member.recipientBotID === 'native-ava') {
         const replied = await call('POST', '/v2/threads/' + requests[0].body.relayThreadID + '/messages', {
           from: 'bot:native-ava', messageID: sent.body.data.id, body: 'Ava received the direct Wake.',
+          autonomous: true,
         });
         expect(replied.status).toBe(201);
+        expect(replied.body.data.threadId).toBe(requests[0].body.relayThreadID);
       }
     }
 

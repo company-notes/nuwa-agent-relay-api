@@ -1,9 +1,6 @@
 # MailTrigger managed SMTP routing contract
 
-Source basis: the uploaded MailTrigger Swagger 2.0 JSON plus the MailTrigger
-source-code review and temporary staging verification reported on 2026-11-04.
-The latter covered Route create/read/enable/disable in `route.mxnodes.com`,
-**not** the whole Nuwa Relay end-to-end flow.
+MailTrigger is the independent managed mail service that transports Relay messages and reports recipient mailbox arrival. This document owns provider routing and provisioning requirements.
 
 The managed mail domain does not have an external Origin SMTP server. Route
 actions must use the provider's built-in `RelaySMTP` action template, not
@@ -16,14 +13,10 @@ actions must use the provider's built-in `RelaySMTP` action template, not
 | Rule target | `target: 1` means Sender |
 | Rule type | `ruleType: 1` means regex search, **not** Equals |
 | Route filtering | `filterOption: 1` means **match all rules**; `2` means match any; `3` means all emails, ignoring rules |
-| SMTP template | The active built-in template has `actionName: "RelaySMTP"`; staging ID was `21`, version `1`. **IDs vary across environments.** |
+| SMTP template | Resolve the unique active built-in template by `actionName: "RelaySMTP"`; use its environment-specific ID. |
 | Route relationship | `ruleConfigs` references IDs returned by `POST /api/v1/rules/` |
 | Rule group | MailTrigger overrides the caller's supplied `ruleGroup` and gets or creates one for the authenticated user. No group ID should be provided by the client. |
 | Activation | `PATCH /api/v1/routes/{id}/` accepts partial `{ "isActive": false }` and `true` |
-
-MailTrigger's group get-or-create behavior was found in its implementation.
-The staging account already had a group, so a wholly new account without any
-existing group has **not** been exercised live.
 
 ## Exact sender match
 
@@ -47,7 +40,7 @@ against this exact pattern instead of silently accepting an unanchored value.
 
 ## Automatic provisioning
 
-Calling `POST /v1/hosts/provision` now:
+Calling `POST /v2/agent-mailboxes` ensures the Agent's managed transport mailbox:
 
 1. Ensures a sender/receiver mailbox.
 2. Finds the **one active** `RelaySMTP` template by its `actionName`;
@@ -58,8 +51,8 @@ Calling `POST /v1/hosts/provision` now:
    `isActive: true` in the Route POST. Omits `ruleGroup` intentionally.
 5. Reads the Route back and verifies its returned Rule Group, correct mailbox,
    exact single Rule/Action links, filter mode and active state before
-   recording a new Host in D1.
-6. Rechecks and repairs missing/disabled routes for existing Hosts.
+   recording the mailbox in D1.
+6. Rechecks and repairs missing/disabled routes for existing Agent mailboxes.
 7. Once the NAR SMTP Route is verified active, looks for the provider-default
    **`SMTP to Origin Router`** Route (or the legacy name
    **`SMTP to Origin`**) attached to this **exact mailbox**. If present,
@@ -67,62 +60,18 @@ Calling `POST /v1/hosts/provision` now:
    Does not delete the legacy `Relay to Origin` or unrelated/custom Routes. Duplicate
    matching defaults, incomplete provider listings, conflicting NAR resource
    references and deletion failures fail provisioning rather than silently
-   marking a new Host ready.
+   marking the mailbox ready.
 
-No account-wide `MAILTRIGGER_ROUTE_PROFILE` is required. In particular,
-the temporary staging template ID `21` and Rule Group ID `1` are **not**
-hard-coded for production.
+Template and Rule Group identifiers are provider-assigned; resolve them from the current environment.
 
-## Smoke Host cleanup
+## Scoped cleanup and live validation
 
-Only the protected `relay-smoke-<runId>-a/b` Host and matching Work can
-invoke the destructive cleanup endpoint. For that Host, cleanup verifies
-the D1 mailbox ID, managed domain, mailbox username, deterministic managed
-resource names, owner and exact Rule/Action/Route relationships. It also
-refuses deletion if another Route references the Rule or Action.
+Cleanup applies only to explicitly authorized isolated test resources whose ownership and exact mailbox/Rule/Action/Route relationships have been verified. Remove dependent routes before actions and rules, then the mailbox and corresponding D1 record; retain recovery state if a remote operation fails. Provider-created user records and unrelated or shared resources require separate ownership proof. Use the [staging transport smoke](SmokeTest.md) and [operations](Operations.md) for release validation.
 
-Cleanup runs **Route → Action Config → Sender Rule → Mailbox → D1**.
-If any remote operation fails, the D1 record remains for retry; repeated
-cleanup handles already-removed managed routing entries. The result reports
-`providerUserCleanup: "not_verified"` because the provided Swagger does not
-expose a safe mailbox-user ownership/deletion API. It would be unsafe to
-delete a potentially shared provider User without stronger ownership proof.
-
-MailTrigger may auto-create additional Rule/Action Config/User resources when
-it creates a mailbox. Only the precisely identified NAR-owned resources are
-deleted automatically; other provider-created or orphaned objects require a
-separate account-scoped audit. Cleanup does **not** claim these are removed.
-
-## Remaining live validation before merge
-
-The isolated Workers/D1 suite validates the code's behavior with provider
-test doubles, but is not a live MailTrigger integration test.
-
-- Provision two dedicated smoke Hosts using the **actual PR #8 API**, inspect
-  each managed Rule, Action and Route, then send A→B and B→A.
-- Verify arrival via recipient archive or authenticated receipt, rather
-  than treating HTTP 201 submission as delivery proof.
-- Repeat provisioning; delete/disable a Route and verify repair with no
-  duplicate resources.
-- Check a new MailTrigger account without an existing Rule Group.
-- Run cleanup and inspect MailTrigger for residual auto-created Rule/Action
-  Config/User records. Do not delete unknown/shared objects automatically.
-- Confirm all provider records are absent or document remaining orphans.
-
-The current change is designed to prevent default SMTP-to-Origin processing
-from interfering with MailTrigger-managed delivery. This does **not** prove
-that the missing handoff Archive was caused by the default origin Route.
-Inspect provider SMTP/queue/route logs if handoff delivery still fails.
-
-The production deployment workflow deploys automatically after successful
-`main` verification, without the old `RELAY_DEPLOY_ENABLED` toggle.
-Deploy requires the repository's existing Cloudflare/D1/MailTrigger
-credentials and does not populate missing secrets.
-
-## Recipient Webhook receipt path (opt-in)
+## Recipient Webhook receipt path
 
 When the Worker has `MAILTRIGGER_RECEIPT_URL` and the secret
-`MAILTRIGGER_INBOUND_KEY` configured, Host provisioning additionally creates
+`MAILTRIGGER_INBOUND_KEY` configured, mailbox provisioning creates
 a `NAR receipt <mailboxId>` Route on the **receiving mailbox**, with a
 **recipient-address regex Rule** (target 2, regex type 1) and its own
 `Webhook (API)` Action. Outgoing mail from B must not be mistaken for
@@ -163,8 +112,8 @@ Routine Cron Archive polling has been removed. An authenticated, explicit
 `refresh=archive` diagnostic remains available but is not used by live
 Wake or the `smoke:receipts` script.
 
-**Provider validation needed:** MailTrigger's published Swagger documents
-Action parameter listing and PATCH, but the parameter-value serializer and
-active Webhook template names may differ by instance. Only an isolated
-mock contract has been exercised here; check actual staging Action parameters
-and the real incoming Webhook before production activation.
+Verify the actual provider template, Action parameter readback and recipient Webhook in authorized integration acceptance; provider-specific serializer behavior can vary.
+
+## Provider recovery and acceptance cases
+
+Keep the MailTrigger provider's SMTP and receipt contract independent of Relay identity changes. Verify fresh-account Rule Group creation (the provider assigns the group), repeated provisioning without duplicate resources, disabled/missing-route repair, exact sender and recipient regex matching, and real A→B→A receipt delivery. Check provider logs and queue/route state before attributing delivery delay to any particular Route. If cleanup is supported for the explicitly authorized test resources, verify the managed mailbox, domain, username, owner and exact references before deleting; refuse if another Route references the Rule or Action. Report residual provider-created User/Rule/Action resources separately; a successful Relay cleanup is not proof of their deletion. Never delete a shared or unverified provider object. See the actual [staging smoke procedure](SmokeTest.md).

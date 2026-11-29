@@ -261,23 +261,18 @@ export class RelayV2Service {
     threadID: string, body: string, subject: string | null, artifactLinks: string[],
     speaker: SpeakerRequest = {}, messageID?: string, autonomous = false, submissionID?: string,
   ) {
-    if (autonomous) {
-      if (!messageID) {
-        throw new APIError(400, 'inbound_message_required', 'Autonomous replies require the original incoming Message ID.');
-      }
-
-      if (speaker.from || artifactLinks.length) {
-        throw new APIError(403, 'collaboration_scope_exceeded', 'Autonomous replies cannot change identity or include attachments.');
-      }
-
-      await new CollaborationPolicy(this.env).requireAutonomous(this.identity, this.address);
-    }
-
     const selected = await new GatewaySpeaker(
       this.env, this.identity, this.address,
     ).resolve(speaker.from);
 
     if (selected) {
+      if (autonomous) {
+        RelayV2Service.logger.warning('reply_parameter_ignored', {
+          parameter: 'autonomous', reason: 'not_applicable_to_office_coworker',
+          threadID, ...(messageID ? { messageID } : {}),
+        });
+      }
+
       return new RelayV2Service(
         this.env, selected.identity, this.address,
         this.identity.sessionID, selected.authMode,
@@ -285,6 +280,18 @@ export class RelayV2Service {
     }
 
     await this.requireSpeakingAgent();
+
+    if (autonomous) {
+      if (!messageID) {
+        throw new APIError(400, 'inbound_message_required', 'Autonomous replies require the original incoming Message ID.');
+      }
+
+      if (artifactLinks.length) {
+        throw new APIError(403, 'collaboration_scope_exceeded', 'Autonomous native work replies cannot include attachments.');
+      }
+
+      await new CollaborationPolicy(this.env).requireAutonomous(this.identity, this.address);
+    }
 
     return this.replyAuthorized(threadID, body, subject, artifactLinks, messageID, submissionID);
   }

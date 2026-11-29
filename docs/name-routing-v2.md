@@ -16,9 +16,7 @@ directory **within the caller's Organization**. The directory includes each
 Agent's registered display name, handle, default Session ID and handle; Relay reads a **short-lived authorization-scoped directory snapshot** to determine the destination. A cold name call performs one Agent Address directory read; warm calls reuse the snapshot.
 It writes the message with the resolved immutable Agent ID and Session ID.
 
-No intermediate `agentAddressFindByName` MCP call, no model-generated slug,
-no Gateway directory operation, no second LLM routing decision and no new
-deployment credential.
+One MCP send invokes the Relay resolution and submission path; the model uses the supplied name directly.
 
 ## Path separation and failure policy
 
@@ -39,53 +37,9 @@ discover all unregistered GrokBot/OpenMausBot Bots or cross Organization
 boundaries. Native Bot ID mapping and recipient consent remain separate
 Gateway onboarding responsibilities, not per-message LLM decisions.
 
-## Office enrollment: name resolution is also Relay-owned
+## Office enrollment and removal
 
-For a one-time office roster invitation, the provider Gateway may collect
-the *actual local Bot display name* and *trusted native Bot ID* and make
-only one invitation call:
-
-```json
-{ "recipientName": "大熊", "recipientBotID": "native-bear-001", "threadMode": "platform" }
-```
-
-The Relay's `POST /v2/gateway-teammates` resolves `recipientName` using
-the same `RecipientDirectory` as ordinary message sending. It verifies
-the office Gateway Wake and creates a **pending** invitation for the
-uniquely identified existing recipient Session. That Session must still
-approve with its *own* authenticated Runtime before delivery can use the
-shared Gateway receiver. The older `recipientAddress` field is retained
-for backward compatibility; exactly one of `recipientName` or
-`recipientAddress` is required.
-
-This avoids a per-colleague `agentAddressListAgents` +
-`agentAddressListSessions` model/tool loop during onboarding.
-
-The corresponding office removal accepts `recipient_name=<visible Bot name>`
-or the verified `recipient_address` query parameter on
-`DELETE /v2/gateway-teammates`. Relay requires exactly one input, performs a
-**fresh** authorized name-directory read on removal (no warm-cache risk for
-destructive actions), and only revokes the current authenticated Gateway's
-own approved or pending teammate; duplicate names still fail closed.
-No new Gateway MCP name lookup or user-facing Nuwa address is required.
-Native Bot discovery and obtaining its trusted provider ID still require
-the platform's provider adapter, not Relay identity guessing.
-
-## Why the Gateway stays minimal
-
-The existing Relay `GatewayBindings.dispatch` constructs the authenticated
-V2 Wake payload using only verified, stored routes:
-`recipientBotID`, `recipientSessionID`, `relayThreadID`,
-`senderSessionID`, `recipientPlatformThreadID` (when applicable)
-and the message body. The receiver should validate the signed event and
-forward to the server-chosen Bot/native conversation. It should never list
-Agents, look up names, infer the receiver from body text, decide a new
-conversation by guessing, or use its own OAuth to act as the real colleague.
-
-The platform-specific action that actually awakens the target Bot still
-belongs to a trusted provider adapter. Eliminating provider LLM overhead
-entirely requires a deterministic native Webhook-to-Bot adapter; Relay must
-not impersonate a provider agent or hold its native Bot credentials.
+Use the same authorized directory for invitation and name resolution. For destructive name-based removal, resolve a fresh snapshot and reject ambiguous matches. Exact native Bot ID is the preferred trusted enrollment key. Membership, invitations and route authorization are defined in [Gateway routing](gateway-v2.md); native forwarding belongs to the official Skill.
 
 ## Performance and future measurement
 
@@ -97,3 +51,6 @@ not impersonate a provider agent or hold its native Bot credentials.
 - Measure per-stage time at the API, mailbox receipt, Wake callback, native
   Bot start and reply. Do not claim end-to-end latency is solved solely by
   reducing MCP tool calls.
+
+
+A new message resolves its target on the backend in the same authorized operation; it does not need an intermediate model directory lookup or model-generated address slug. Native Bot discovery uses the provider's trusted directory; Relay does not infer a native Bot ID from arbitrary text. Ordinary Gateway delivery does not perform name resolution. The concrete invitation/removal request fields are in [Gateway routing](gateway-v2.md).
