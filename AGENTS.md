@@ -12,3 +12,5 @@ Read [README.md](README.md) and the relevant domain contract before changes. Fol
 ## Verification and rollout
 
 [TESTING.md](TESTING.md) owns this project's acceptance and commands. [Operations](docs/Operations.md) owns production resources and release gates. Changes go through PR and verified CI; production rollout requires explicit authorization.
+
+Read the actual linked shared standards before edits, including the documentation retention and Skill exceptions. Preserve safe error metadata: report caught operational failures via Logger, rethrow unless recovery or an observable failure state owns the exception, and keep formatting-only changes separate from public API/schema/secret changes.

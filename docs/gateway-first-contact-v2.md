@@ -106,8 +106,7 @@ messages are released. The Worker may dispatch them immediately through
 
 ### Approved office Gateway receipt
 
-A recipient may opt into an office Gateway via a pending invitation and its
-own authenticated approval. After that approval, **the same verified office
+A recipient may join the owner-authorized office through enrollment, or accept a pending invitation for an existing independent identity. After that approval, **the same verified office
 Gateway's Runtime** may report the actual native Thread receipt for that
 recipient **without obtaining or impersonating the recipient Runtime**:
 

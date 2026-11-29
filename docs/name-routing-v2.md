@@ -51,3 +51,6 @@ Use the same authorized directory for invitation and name resolution. For destru
 - Measure per-stage time at the API, mailbox receipt, Wake callback, native
   Bot start and reply. Do not claim end-to-end latency is solved solely by
   reducing MCP tool calls.
+
+
+A new message resolves its target on the backend in the same authorized operation; it does not need an intermediate model directory lookup or model-generated address slug. Native Bot discovery uses the provider's trusted directory; Relay does not infer a native Bot ID from arbitrary text. Ordinary Gateway delivery does not perform name resolution. The concrete invitation/removal request fields are in [Gateway routing](gateway-v2.md).
