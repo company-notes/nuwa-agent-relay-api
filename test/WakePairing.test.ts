@@ -36,6 +36,16 @@ function extractCookie(response: Response, name: string): string {
   return name + '=' + match![1];
 }
 
+async function submitPairing(cookie: string, callbackUrl: string, bearerToken: string): Promise<Response> {
+  const form = await open(origin + '/wake-pair/complete', cookie);
+  const csrfToken = extractCSRF(await form.text());
+
+  return open(origin + '/wake-pair/complete', cookie, {
+    method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ callbackUrl, bearerToken, csrfToken }),
+  });
+}
+
 async function authorize(client: RelayTestClient, token: 'token-a' | 'token-b' | 'token-c' = 'token-b', sessionID = 'session-b') {
   const created = await client.call(token, 'POST',
     '/v2/wake-pairings?session_id=' + sessionID);
@@ -126,15 +136,8 @@ describe('user-controlled Wake Pairing', () => {
       new URLSearchParams({ state, code: 'owned-work' }), oauthCookie);
     expect(callback.status).toBe(303);
     const cookie = extractCookie(callback, '__Host-nuwa_pair_session');
-    const form = await open(origin + '/wake-pair/complete', cookie);
-    const csrfToken = extractCSRF(await form.text());
-    const posted = await open(origin + '/wake-pair/complete', cookie, {
-      method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        callbackUrl: 'https://agent-hook.example.com/ava-direct',
-        bearerToken: 'test-ava-private-webhook-key', csrfToken,
-      }),
-    });
+    const posted = await submitPairing(cookie,
+      'https://agent-hook.example.com/ava-direct', 'test-ava-private-webhook-key');
     expect(posted.status).toBe(200);
     const proof = client.wakeChallenges.at(-1)!;
     expect(proof.sessionID).toBe(ava.recipientSessionID);
@@ -258,7 +261,7 @@ describe('user-controlled Wake Pairing', () => {
     });
     expect(blocked.status).toBe(409);
 
-    const waiting = await call('POST', '/v2/messages', {
+    const waiting = await client.call('token-b', 'POST', '/v2/messages?session_id=session-b', {
       to: claire.recipientCanonicalAddress, body: 'Stored during the independent transition.',
     });
     expect(waiting.status).toBe(201);
@@ -285,20 +288,18 @@ describe('user-controlled Wake Pairing', () => {
       new URLSearchParams({ state: ownState, code: 'owned-work' }), ownOAuth);
     expect(ownCallback.status).toBe(303);
     const ownCookie = extractCookie(ownCallback, '__Host-nuwa_pair_session');
-    const ownForm = await open(origin + '/wake-pair/complete', ownCookie);
-    const ownPosted = await open(origin + '/wake-pair/complete', ownCookie, {
-      method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        callbackUrl: 'https://agent-hook.example.com/claire-direct',
-        bearerToken: 'test-claire-private-webhook-key', csrfToken: extractCSRF(await ownForm.text()),
-      }),
-    });
+    const ownPosted = await submitPairing(ownCookie,
+      'https://agent-hook.example.com/claire-direct', 'test-claire-private-webhook-key');
     expect(ownPosted.status).toBe(200);
-    await client.confirmLatestWake('token-a');
+    const ownProof = client.wakeChallenges.at(-1)!;
+    expect(ownProof.sessionID).toBe(claire.recipientSessionID);
+    expect((await own('POST', '/v2/wake-subscription/verification', {
+      verificationId: ownProof.verificationId, challenge: ownProof.challenge,
+    })).status).toBe(200);
 
     const afterPair = await own('GET', '/v2/wake-subscription');
     expect(afterPair.body.data).toMatchObject({ enabled: true, receiverMode: 'direct' });
-    const directMessage = await call('POST', '/v2/messages', {
+    const directMessage = await client.call('token-b', 'POST', '/v2/messages?session_id=session-b', {
       to: claire.recipientCanonicalAddress, body: 'New delivery after self pairing.',
     });
     expect(directMessage.status).toBe(201);
