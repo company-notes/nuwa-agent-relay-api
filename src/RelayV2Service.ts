@@ -269,6 +269,7 @@ export class RelayV2Service {
       if (autonomous) {
         RelayV2Service.logger.warning('reply_parameter_ignored', {
           parameter: 'autonomous', reason: 'not_applicable_to_office_coworker',
+          threadID, ...(messageID ? { messageID } : {}),
         });
       }
 
